@@ -3,7 +3,7 @@
 - Go, standard library only. No build step for the page: plain CSS and one
   JavaScript module in `web/static`, embedded.
 - `internal/message` has the rules (what shows and when, presets) and the JSON
-  file, `internal/auth` the sign-in, `internal/server` the page, API and feed.
+  file, `internal/discord` the Discord posts, `internal/auth` the sign-in, `internal/server` the page, API and feed.
 
 ## Check
 
@@ -18,6 +18,8 @@ devenv shell -- bash -c 'gofumpt -l . && go vet ./... && go test -race ./...'
   `TestAdminsOnly`.
 - atlas' Glance widget (`clusters/production/glance/glance.yml`) reads the
   feed's fields: change both together.
+- The Discord webhook is a secret in the data file: never in a reply, a log or an
+  error. Only Discord's own addresses are accepted. Posts tag nobody.
 - Links must be `https://`: they end up on a public page.
 - One replica: the data is one file.
 - OpenChoreo alerts on any `ERROR` log line: use Warn unless the app stops.

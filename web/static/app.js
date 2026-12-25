@@ -80,6 +80,9 @@ function draw() {
   $('hero').dataset.state = of('showing').some((m) => m.kind === 'outage') ? 'bad' : n ? 'loading' : 'good'
   $('headline').textContent = n ? `${n} ${n === 1 ? 'message' : 'messages'} on the homepage` : 'Nothing on the homepage'
   $('subline').textContent = 'Everyone can read these messages, without signing in. Changes show within a minute.'
+  $('discord').textContent = state.discord.on ? 'Discord is connected' : 'Connect Discord'
+  $('problem').hidden = !state.discord.problem
+  $('problem').textContent = `Discord is behind, trying again: ${state.discord.problem}`
   $('presets').replaceChildren(...state.presets.map((p) => el('span', { class: `preset ${p.kind}` },
     el('button', { type: 'button', onclick: () => edit({ ...p, id: '', end: p.hours ? later(p.hours) : '' }) }, p.name),
     iconBtn('close', `Delete the preset ${p.name}`, () => confirm(`Delete the preset ${p.name}?`, 'Messages already written from it stay.', 'Delete',
@@ -93,7 +96,7 @@ function draw() {
 function row(m) {
   return el('article', { class: `message ${m.kind} ${m.state}` },
     el('div', {}, el('h3', {}, m.title), m.body && el('p', {}, m.body),
-      el('p', { class: 'sub' }, [KINDS[m.kind], m.state === 'past' ? '' : m.when || 'Until you end it', `by ${m.by}`].filter(Boolean).join(' · '))),
+      el('p', { class: 'sub' }, [KINDS[m.kind], m.state === 'past' ? '' : m.when || 'Until you end it', `by ${m.by}`, m.post ? 'on Discord' : m.discord && m.state !== 'past' ? (m.state === 'planned' ? 'Discord at the start' : 'going to Discord') : ''].filter(Boolean).join(' · '))),
     el('div', { class: 'act' },
       m.state === 'past' ? el('button', { class: 'btn quiet', type: 'button', onclick: () => edit({ ...m, id: '', start: '', end: '' }) }, 'Use again')
         : [el('button', { class: 'btn', type: 'button', onclick: () => change(`/api/messages/${m.id}/end`, 'POST', undefined, 'Taken off the homepage') }, m.state === 'showing' ? 'End now' : 'Cancel'),
@@ -116,6 +119,7 @@ function edit(m) {
     start: el('input', { type: 'datetime-local', value: v.start }),
     end: el('input', { type: 'datetime-local', value: v.end }),
     ahead: el('input', { type: 'checkbox', checked: v.id ? v.ahead : true }),
+    discord: el('input', { type: 'checkbox', checked: state.discord.on && (v.id ? v.discord : true), disabled: !state.discord.on }),
   }
   const preview = el('div')
   const ahead = el('label', { class: 'check' }, f.ahead, 'Show it right away, before the start')
@@ -131,7 +135,7 @@ function edit(m) {
     el('button', { class: 'btn', type: 'button', onclick: () => { f.end.value = later(h, f.start.value > state.now ? f.start.value : state.now); show() } }, t))
   const save = async (e) => {
     e.preventDefault()
-    const body = { ...text(), start: f.start.value, end: f.end.value, ahead: f.ahead.checked }
+    const body = { ...text(), start: f.start.value, end: f.end.value, ahead: f.ahead.checked, discord: f.discord.checked }
     if (await change(v.id ? `/api/messages/${v.id}` : '/api/messages', v.id ? 'PUT' : 'POST', body, v.id ? 'Saved' : 'Published')) $('drawer').close()
   }
   const form = el('form', { class: 'form', onsubmit: save, oninput: show },
@@ -141,6 +145,7 @@ function edit(m) {
       el('div', { class: 'line' }, field('Start', f.start, 'Empty: now.'), field('End', f.end, 'Empty: until you end it.')),
       el('div', { class: 'line' }, el('span', { class: 'fit' }, 'Lasts'), quick.map((b) => { b.classList.add('fit'); return b })),
       ahead, el('small', {}, `Times are for ${state.timezone}. It leaves the homepage by itself at the end.`)),
+    el('label', { class: 'check' }, f.discord, state.discord.on ? 'Also on Discord' : 'Also on Discord (connect it first)'),
     el('div', { class: 'form-act' },
       el('button', { class: 'btn quiet left', type: 'button', onclick: () => form.reportValidity() && savePreset(text(), f) }, 'Save as preset'),
       el('button', { class: 'btn primary', type: 'submit' }, v.id ? 'Save' : 'Publish')))
@@ -159,6 +164,21 @@ function savePreset(text, f) {
   } }, el('h2', { id: 'confirm-title' }, 'Save as preset'), el('p', {}, 'The same name replaces the old preset.'), el('label', {}, 'Name', name),
   el('div', { class: 'modal-act' }, el('button', { class: 'btn', type: 'button', onclick: () => d.close() }, 'Cancel'), el('button', { class: 'btn primary', type: 'submit' }, 'Save'))))
   d.showModal()
+}
+
+function showDiscord() {
+  const hook = el('input', { type: 'password', required: true, autocomplete: 'off', placeholder: 'https://discord.com/api/webhooks/…' })
+  const save = async (e) => {
+    e.preventDefault()
+    if (await change('/api/discord', 'PUT', { webhook: hook.value }, 'Connected: a test message is in the channel')) $('drawer').close()
+  }
+  drawer('Discord', el('form', { class: 'form', onsubmit: save },
+    el('p', {}, 'Messages are posted in one channel, and edited there when you change or end them.'),
+    field(state.discord.on ? 'Replace the webhook' : 'Webhook', hook, 'In Discord: Edit Channel, Integrations, Webhooks, New Webhook, Copy Webhook URL. It is a secret, and is never shown again here.'),
+    el('div', { class: 'form-act' },
+      state.discord.on && el('button', { class: 'btn quiet left', type: 'button', onclick: () => confirm('Disconnect Discord?', 'What was posted stays there, and is no longer updated.', 'Disconnect',
+        async () => { if (await change('/api/discord', 'DELETE', undefined, 'Disconnected')) $('drawer').close() }) }, 'Disconnect'),
+      el('button', { class: 'btn primary', type: 'submit' }, 'Connect'))))
 }
 
 // Dialogs
@@ -181,6 +201,7 @@ $('theme').addEventListener('click', () => {
 $('drawer').addEventListener('close', () => document.body.append(toasts))
 $('confirm').addEventListener('close', () => ($('drawer').open ? $('drawer') : document.body).append(toasts))
 $('add').addEventListener('click', () => edit())
+$('discord').addEventListener('click', showDiscord)
 async function refresh() {
   // A form being filled in must not change under the user.
   if (document.hidden || $('drawer').open || $('confirm').open) return

@@ -12,6 +12,7 @@ import (
 
 	"github.com/RPCU/announce/internal/auth"
 	"github.com/RPCU/announce/internal/config"
+	"github.com/RPCU/announce/internal/discord"
 	"github.com/RPCU/announce/internal/message"
 )
 
@@ -26,7 +27,8 @@ func start(t *testing.T, demo bool) (*Server, *httptest.Server) {
 			t.Fatal(err)
 		}
 	}
-	s, err := New(cfg, log, message.Demo(time.Now()), a)
+	store := message.Demo(time.Now())
+	s, err := New(cfg, log, store, discord.New(store, log), a)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,6 +61,8 @@ var routes = [][2]string{
 	{"DELETE", "/api/messages/x"},
 	{"POST", "/api/presets"},
 	{"DELETE", "/api/presets/x"},
+	{"PUT", "/api/discord"},
+	{"DELETE", "/api/discord"},
 }
 
 func TestAdminsOnly(t *testing.T) {
@@ -71,7 +75,7 @@ func TestAdminsOnly(t *testing.T) {
 	if code, _ := call(t, srv, "GET", "/", ""); code != 302 {
 		t.Errorf("page: %d", code)
 	}
-	if _, err := New(config.Config{}, slog.New(slog.DiscardHandler), nil, nil); err == nil {
+	if _, err := New(config.Config{}, slog.New(slog.DiscardHandler), nil, nil, nil); err == nil {
 		t.Error("starts without sign-in")
 	}
 }
@@ -117,5 +121,17 @@ func TestEditing(t *testing.T) {
 	}
 	if _, body := call(t, srv, "GET", "/feed", ""); strings.Contains(body, "Down") {
 		t.Error("still shows")
+	}
+}
+
+func TestWebhookStaysSecret(t *testing.T) {
+	s, srv := start(t, true)
+	token := strings.Repeat("s3cret", 11)
+	if code, _ := call(t, srv, "PUT", "/api/discord", `{"webhook":"https://evil.test/api/webhooks/123456789012345678/`+token+`"}`); code != 400 {
+		t.Errorf("another site: %d", code)
+	}
+	code, body := call(t, srv, "PUT", "/api/discord", `{"webhook":"https://discord.com/api/webhooks/123456789012345678/`+token+`"}`)
+	if code != 200 || strings.Contains(body, "s3cret") || !strings.Contains(body, `"on":true`) || !strings.Contains(s.store.Read().Webhook, token) {
+		t.Errorf("%d %s", code, body)
 	}
 }

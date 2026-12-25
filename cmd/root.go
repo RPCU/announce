@@ -14,6 +14,7 @@ import (
 
 	"github.com/RPCU/announce/internal/auth"
 	"github.com/RPCU/announce/internal/config"
+	"github.com/RPCU/announce/internal/discord"
 	"github.com/RPCU/announce/internal/message"
 	"github.com/RPCU/announce/internal/server"
 )
@@ -47,9 +48,11 @@ func Execute(args []string) int {
 	}
 }
 
-func newServer(cfg config.Config, log *slog.Logger) (*server.Server, error) {
+func newServer(ctx context.Context, cfg config.Config, log *slog.Logger) (*server.Server, error) {
 	if cfg.Demo {
-		return server.New(cfg, log, message.Demo(time.Now()), nil)
+		// Nothing runs the poster: the demo sends nothing.
+		store := message.Demo(time.Now())
+		return server.New(cfg, log, store, discord.New(store, log), nil)
 	}
 	store, err := message.Open(cfg.DataFile)
 	if err != nil {
@@ -59,7 +62,9 @@ func newServer(cfg config.Config, log *slog.Logger) (*server.Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	return server.New(cfg, log, store, a)
+	chat := discord.New(store, log)
+	go chat.Run(ctx)
+	return server.New(cfg, log, store, chat, a)
 }
 
 func serve(log *slog.Logger) error {
@@ -69,7 +74,7 @@ func serve(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	srv, err := newServer(cfg, log)
+	srv, err := newServer(ctx, cfg, log)
 	if err != nil {
 		return err
 	}

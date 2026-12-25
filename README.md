@@ -5,6 +5,8 @@ Messages for the top of a homepage: planned maintenance, outages, news.
 - Presets fill in the common ones; any message can be saved as a preset.
 - A message can have a start and an end. It leaves the homepage by itself, and
   can be shown ahead of its start.
+- Messages can go to a Discord channel too, through a webhook set in the page:
+  posted when they show, edited when they change or end.
 - Writing needs a sign-in (OpenID Connect) and the admin group.
 - `GET /feed` gives the messages to show, without a sign-in:
 

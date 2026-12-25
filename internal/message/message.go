@@ -26,6 +26,10 @@ var ErrNotFound = errors.New("That no longer exists. Reload the page.")
 type Data struct {
 	Messages []Message `json:"messages"`
 	Presets  []Preset  `json:"presets"`
+	// Webhook is the Discord channel's address. A secret: never shown again.
+	Webhook string `json:"webhook,omitempty"`
+	// Gone are the Discord posts to delete.
+	Gone []string `json:"gone,omitempty"`
 }
 
 // Text is what people read.
@@ -47,6 +51,10 @@ type Message struct {
 	Ahead   bool      `json:"ahead"`
 	Created time.Time `json:"created"`
 	By      string    `json:"by"`
+	// Discord repeats it there, as Post, last sent as Posted (a hash).
+	Discord bool   `json:"discord"`
+	Post    string `json:"post,omitempty"`
+	Posted  string `json:"posted,omitempty"`
 }
 
 // Preset is a text to start from.
@@ -143,7 +151,11 @@ func (d *Data) Save(m Message, by string, now time.Time) error {
 	if old == nil {
 		return ErrNotFound
 	}
-	m.Created, m.By = old.Created, by
+	m.Created, m.By, m.Post, m.Posted = old.Created, by, old.Post, old.Posted
+	if !m.Discord && m.Post != "" {
+		d.Gone = append(d.Gone, m.Post)
+		m.Post, m.Posted = "", ""
+	}
 	*old = m
 	return nil
 }
@@ -172,11 +184,43 @@ func (d *Data) End(id string, now time.Time) error {
 
 // Delete removes a message.
 func (d *Data) Delete(id string) error {
-	if d.message(id) == nil {
+	m := d.message(id)
+	if m == nil {
 		return ErrNotFound
+	}
+	if m.Post != "" {
+		d.Gone = append(d.Gone, m.Post)
 	}
 	d.Messages = slices.DeleteFunc(d.Messages, func(m Message) bool { return m.ID == id })
 	return nil
+}
+
+// SetPost remembers a message's Discord post. If the message was deleted or
+// taken off Discord meanwhile, the post goes too.
+func (d *Data) SetPost(id, post, posted string) {
+	if m := d.message(id); m != nil && m.Discord {
+		m.Post, m.Posted = post, posted
+	} else if !slices.Contains(d.Gone, post) {
+		d.Gone = append(d.Gone, post)
+	}
+}
+
+// Forget drops a post that was deleted.
+func (d *Data) Forget(post string) {
+	d.Gone = slices.DeleteFunc(d.Gone, func(p string) bool { return p == post })
+}
+
+// SetWebhook changes the channel. The posts in the old one stay as they are.
+func (d *Data) SetWebhook(webhook string) {
+	if d.Webhook == webhook {
+		return
+	}
+	d.Webhook, d.Gone = webhook, nil
+	for i := range d.Messages {
+		if d.Messages[i].Post != "" {
+			d.Messages[i].Discord, d.Messages[i].Post, d.Messages[i].Posted = false, "", ""
+		}
+	}
 }
 
 // AddPreset adds a preset, replacing the one with the same name.

@@ -18,6 +18,7 @@ import (
 
 	"github.com/RPCU/announce/internal/auth"
 	"github.com/RPCU/announce/internal/config"
+	"github.com/RPCU/announce/internal/discord"
 	"github.com/RPCU/announce/internal/message"
 	"github.com/RPCU/announce/web"
 )
@@ -27,6 +28,7 @@ type Server struct {
 	cfg    config.Config
 	log    *slog.Logger
 	store  *message.Store
+	chat   *discord.Poster
 	auth   *auth.Auth // nil in demo mode
 	assets map[string]asset
 	notice *template.Template
@@ -40,11 +42,11 @@ type asset struct {
 type userKey struct{}
 
 // New prepares the server. a may be nil only in demo mode.
-func New(cfg config.Config, log *slog.Logger, store *message.Store, a *auth.Auth) (*Server, error) {
+func New(cfg config.Config, log *slog.Logger, store *message.Store, chat *discord.Poster, a *auth.Auth) (*Server, error) {
 	if a == nil && !cfg.Demo {
 		return nil, errors.New("sign-in is required outside demo mode")
 	}
-	s := &Server{cfg: cfg, log: log, store: store, auth: a, assets: map[string]asset{}}
+	s := &Server{cfg: cfg, log: log, store: store, chat: chat, auth: a, assets: map[string]asset{}}
 	err := fs.WalkDir(web.FS, "static", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
@@ -79,6 +81,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/messages/{id}", s.private(s.delete))
 	mux.HandleFunc("POST /api/presets", s.private(s.addPreset))
 	mux.HandleFunc("DELETE /api/presets/{id}", s.private(s.deletePreset))
+
+	mux.HandleFunc("PUT /api/discord", s.private(s.setDiscord))
+	mux.HandleFunc("DELETE /api/discord", s.private(s.noDiscord))
 
 	// What the homepage shows, so public already.
 	mux.HandleFunc("GET /feed", s.feed)
@@ -224,6 +229,7 @@ func (s *Server) change(w http.ResponseWriter, r *http.Request, action string, f
 	switch {
 	case err == nil:
 		s.log.Info("audit", "action", action, "user", user(r).Subject, "path", r.URL.Path)
+		s.chat.Wake()
 		s.state(w, r)
 	case errors.Is(err, message.ErrNotFound):
 		fail(w, http.StatusNotFound, err.Error())
@@ -263,6 +269,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{
 		"name": user(r).Name, "demo": s.cfg.Demo, "now": s.local(now), "timezone": s.cfg.Location.String(),
 		"messages": list, "presets": d.Presets,
+		"discord": map[string]any{"on": d.Webhook != "", "problem": s.chat.Problem()},
 	})
 }
 
@@ -285,11 +292,13 @@ func (s *Server) save(w http.ResponseWriter, r *http.Request) {
 		Start string `json:"start"`
 		End   string `json:"end"`
 		Ahead bool   `json:"ahead"`
+		// Discord repeats the message there.
+		Discord bool `json:"discord"`
 	}
 	if !read(w, r, &in) {
 		return
 	}
-	m := message.Message{ID: r.PathValue("id"), Text: in.Text, Ahead: in.Ahead}
+	m := message.Message{ID: r.PathValue("id"), Text: in.Text, Ahead: in.Ahead, Discord: in.Discord}
 	for _, t := range []struct {
 		text string
 		to   *time.Time
@@ -330,4 +339,27 @@ func (s *Server) addPreset(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deletePreset(w http.ResponseWriter, r *http.Request) {
 	s.change(w, r, "delete preset", func(d *message.Data) error { return d.DeletePreset(r.PathValue("id")) })
+}
+
+// setDiscord keeps a webhook that works: it has to take a test post first.
+func (s *Server) setDiscord(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Webhook string `json:"webhook"`
+	}
+	if !read(w, r, &in) {
+		return
+	}
+	address, err := discord.Hook(in.Webhook)
+	if err == nil && !s.cfg.Demo {
+		err = s.chat.Test(r.Context(), address)
+	}
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.change(w, r, "connect Discord", func(d *message.Data) error { d.SetWebhook(address); return nil })
+}
+
+func (s *Server) noDiscord(w http.ResponseWriter, r *http.Request) {
+	s.change(w, r, "disconnect Discord", func(d *message.Data) error { d.SetWebhook(""); return nil })
 }
