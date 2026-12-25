@@ -29,6 +29,8 @@ type Config struct {
 	ClientSecret string
 	// AdminGroup is the only group allowed to edit.
 	AdminGroup string
+	// Webhook is the Discord channel's. Empty: admins set it in the page.
+	Webhook string
 }
 
 // Load reads the configuration and reports every problem at once.
@@ -48,6 +50,7 @@ func Load(getenv func(string) string) (Config, error) {
 		ClientID:     get("OIDC_CLIENT_ID", ""),
 		ClientSecret: get("OIDC_CLIENT_SECRET", ""),
 		AdminGroup:   get("ADMIN_GROUP", ""),
+		Webhook:      get("DISCORD_WEBHOOK", ""),
 	}
 	var errs []error
 	var err error

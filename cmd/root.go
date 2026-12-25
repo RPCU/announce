@@ -62,6 +62,15 @@ func newServer(ctx context.Context, cfg config.Config, log *slog.Logger) (*serve
 	if err != nil {
 		return nil, err
 	}
+	if cfg.Webhook != "" {
+		if address, err := discord.Hook(cfg.Webhook); err != nil {
+			// The homepage's messages matter more than Discord: keep going.
+			log.Warn("ANNOUNCE_DISCORD_WEBHOOK is ignored", "error", err)
+			cfg.Webhook = ""
+		} else if err := store.Update(func(d *message.Data) error { d.SetWebhook(address); return nil }); err != nil {
+			return nil, err
+		}
+	}
 	chat := discord.New(store, log)
 	go chat.Run(ctx)
 	return server.New(cfg, log, store, chat, a)

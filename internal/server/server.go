@@ -82,8 +82,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/presets", s.private(s.addPreset))
 	mux.HandleFunc("DELETE /api/presets/{id}", s.private(s.deletePreset))
 
-	mux.HandleFunc("PUT /api/discord", s.private(s.setDiscord))
-	mux.HandleFunc("DELETE /api/discord", s.private(s.noDiscord))
+	mux.HandleFunc("PUT /api/discord", s.private(s.unmanaged(s.setDiscord)))
+	mux.HandleFunc("DELETE /api/discord", s.private(s.unmanaged(s.noDiscord)))
 
 	// What the homepage shows, so public already.
 	mux.HandleFunc("GET /feed", s.feed)
@@ -269,7 +269,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, map[string]any{
 		"name": user(r).Name, "demo": s.cfg.Demo, "now": s.local(now), "timezone": s.cfg.Location.String(),
 		"messages": list, "presets": d.Presets,
-		"discord": map[string]any{"on": d.Webhook != "", "problem": s.chat.Problem()},
+		"discord": map[string]any{"on": d.Webhook != "", "problem": s.chat.Problem(), "managed": s.cfg.Webhook != ""},
 	})
 }
 
@@ -339,6 +339,17 @@ func (s *Server) addPreset(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) deletePreset(w http.ResponseWriter, r *http.Request) {
 	s.change(w, r, "delete preset", func(d *message.Data) error { return d.DeletePreset(r.PathValue("id")) })
+}
+
+// unmanaged refuses changes to a webhook that comes from the configuration.
+func (s *Server) unmanaged(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.cfg.Webhook != "" {
+			fail(w, http.StatusConflict, "The Discord webhook is set in the app's configuration.")
+			return
+		}
+		next(w, r)
+	}
 }
 
 // setDiscord keeps a webhook that works: it has to take a test post first.

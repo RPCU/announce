@@ -135,3 +135,16 @@ func TestWebhookStaysSecret(t *testing.T) {
 		t.Errorf("%d %s", code, body)
 	}
 }
+
+func TestManagedWebhook(t *testing.T) {
+	s, srv := start(t, true)
+	s.cfg.Webhook = "x"
+	for _, method := range []string{"PUT", "DELETE"} {
+		if code, _ := call(t, srv, method, "/api/discord", "{}"); code != 409 {
+			t.Errorf("%s: %d", method, code)
+		}
+	}
+	if _, body := call(t, srv, "GET", "/api/state", ""); !strings.Contains(body, `"managed":true`) {
+		t.Error(body)
+	}
+}

@@ -80,6 +80,8 @@ function draw() {
   $('hero').dataset.state = of('showing').some((m) => m.kind === 'outage') ? 'bad' : n ? 'loading' : 'good'
   $('headline').textContent = n ? `${n} ${n === 1 ? 'message' : 'messages'} on the homepage` : 'Nothing on the homepage'
   $('subline').textContent = 'Everyone can read these messages, without signing in. Changes show within a minute.'
+  $('discord').disabled = state.discord.managed
+  $('discord').title = state.discord.managed ? 'Set in the configuration' : ''
   $('discord').textContent = state.discord.on ? 'Discord is connected' : 'Connect Discord'
   $('problem').hidden = !state.discord.problem
   $('problem').textContent = `Discord is behind, trying again: ${state.discord.problem}`
