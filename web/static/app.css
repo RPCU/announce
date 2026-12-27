@@ -185,6 +185,13 @@ body:has(dialog[open]) { overflow: hidden; }
 .notice .btn { margin-top: 10px; min-height: 42px; padding: 0 24px; }
 
 @media (max-width: 560px) {
+  /* iOS zooms in on smaller text fields. */
+  .form input:not([type="checkbox"]), .form select, .form textarea, .modal input { font-size: 16px; }
+  .top { gap: 4px; padding: 0 14px; }
+  .top .brand { gap: 8px; font-size: 16px; }
+  .top .btn { padding: 0 8px; }
+  /* Side by side, a date and a time don't fit. */
+  .line > .field { flex-basis: 100%; }
   .message { flex-direction: column; }
   .message .act { justify-content: flex-start; }
   .who, .demo { display: none; }

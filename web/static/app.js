@@ -27,6 +27,9 @@ const iconBtn = (name, label, onclick, cls = '') => el('button', { class: `icon-
 
 const KINDS = { info: 'Information', maintenance: 'Maintenance', outage: 'Outage' }
 let state = null
+// The state, and when it was read: a form can stay open for long.
+function take(next) { state = { ...next, at: Date.now() } }
+const shown = ({ now, at, ...rest }) => JSON.stringify(rest)
 
 async function api(path, method = 'GET', body) {
   let res
@@ -38,16 +41,26 @@ async function api(path, method = 'GET', body) {
   if (!res.ok) throw new Error(out.error || `The server answered ${res.status}.`)
   return out
 }
-// Every change answers with the new state.
+// Every change answers with the new state. A second click while one is on its
+// way must not do it twice.
+const pending = new Set()
+let changes = 0
 async function change(path, method, body, done) {
+  const key = `${method} ${path}`
+  if (pending.has(key)) return false
+  pending.add(key)
   try {
-    state = await api(path, method, body)
+    const next = await api(path, method, body)
+    changes++
+    take(next)
     draw()
     if (done) toast(done)
     return true
   } catch (e) {
     toast(e.message, true)
     return false
+  } finally {
+    pending.delete(key)
   }
 }
 // Kept here: redrawing a dialog takes it off the page while it is inside.
@@ -108,7 +121,8 @@ function row(m) {
 
 // The app's local time, whatever the browser's time zone.
 const utc = (local) => new Date(`${local}:00Z`)
-const later = (hours, from = state.now) => new Date(+utc(from) + hours * 3600e3).toISOString().slice(0, 16)
+const clock = () => new Date(+utc(state.now) + Date.now() - state.at).toISOString().slice(0, 16)
+const later = (hours, from = clock()) => new Date(+utc(from) + hours * 3600e3).toISOString().slice(0, 16)
 const nice = new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })
 
 function edit(m) {
@@ -126,7 +140,7 @@ function edit(m) {
   const preview = el('div')
   const ahead = el('label', { class: 'check' }, f.ahead, 'Show it right away, before the start')
   const show = () => {
-    const future = f.start.value > state.now
+    const future = f.start.value > clock()
     ahead.hidden = !future
     const when = future ? `From ${nice.format(utc(f.start.value))}${f.end.value ? ` to ${nice.format(utc(f.end.value))}` : ''}` : f.end.value ? `Until ${nice.format(utc(f.end.value))}` : ''
     preview.className = `banner ${f.kind.value}`
@@ -134,7 +148,7 @@ function edit(m) {
   }
   const text = () => ({ kind: f.kind.value, title: f.title.value, body: f.body.value, link: f.link.value })
   const quick = [[1, '1 h'], [2, '2 h'], [4, '4 h'], [24, '1 day']].map(([h, t]) =>
-    el('button', { class: 'btn', type: 'button', onclick: () => { f.end.value = later(h, f.start.value > state.now ? f.start.value : state.now); show() } }, t))
+    el('button', { class: 'btn', type: 'button', onclick: () => { f.end.value = later(h, f.start.value > clock() ? f.start.value : clock()); show() } }, t))
   const save = async (e) => {
     e.preventDefault()
     const body = { ...text(), start: f.start.value, end: f.end.value, ahead: f.ahead.checked, discord: f.discord.checked }
@@ -156,7 +170,7 @@ function edit(m) {
 }
 
 function savePreset(text, f) {
-  const from = f.start.value || state.now
+  const from = f.start.value || clock()
   const hours = f.end.value ? Math.max(1, Math.round((utc(f.end.value) - utc(from)) / 3600e3)) : 0
   const name = el('input', { required: true, maxlength: 40, value: text.title.slice(0, 40), 'aria-label': 'Name' })
   const d = $('confirm')
@@ -207,7 +221,16 @@ $('discord').addEventListener('click', showDiscord)
 async function refresh() {
   // A form being filled in must not change under the user.
   if (document.hidden || $('drawer').open || $('confirm').open) return
-  try { state = await api('/api/state'); draw() } catch (e) {
+  const before = changes
+  try {
+    const next = await api('/api/state')
+    // Something changed meanwhile: this answer may be older.
+    if (before !== changes) return
+    const same = state && shown(state) === shown(next)
+    take(next)
+    // Drawing again would lose the focus and be read out loud each minute.
+    if (!same) draw()
+  } catch (e) {
     if (state) return
     $('hero').dataset.state = 'bad'
     $('headline').textContent = 'The messages could not be read'
