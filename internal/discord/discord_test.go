@@ -124,3 +124,15 @@ func TestStoppingKeepsThePost(t *testing.T) {
 		t.Errorf("%d posts, %+v", n, m)
 	}
 }
+
+func TestEscape(t *testing.T) {
+	for text, want := range map[string]string{
+		"*a_b*":                         "\\*a\\_b\\*",
+		"See https://a.test/b_c_d, a_b": "See https://a.test/b_c_d, a\\_b",
+		"[free](https://evil.test/a_b)": "\\[free](https://evil.test/a_b)",
+	} {
+		if got := escape(text); got != want {
+			t.Errorf("%q: %q", text, got)
+		}
+	}
+}
