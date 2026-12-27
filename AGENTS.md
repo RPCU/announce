@@ -21,7 +21,8 @@ devenv shell -- bash -c 'gofumpt -l . && go vet ./... && go test -race ./...'
 - The Discord webhook is a secret in the data file: never in a reply, a log or an
   error. Only Discord's own addresses are accepted. Posts tag nobody.
 - Links must be `https://`: they end up on a public page.
-- One replica: the data is one file.
+- One replica: the data is one file. During an update the new process waits for
+  the old one (`message.Lock`).
 - OpenChoreo alerts on any `ERROR` log line: use Warn unless the app stops.
 - The CSP allows no inline script or style. Texts go through `textContent`.
 - The palette is the RPCU homepage's. Check dark, light and mobile.

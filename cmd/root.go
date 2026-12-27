@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -48,11 +49,19 @@ func Execute(args []string) int {
 	}
 }
 
-func newServer(ctx context.Context, cfg config.Config, log *slog.Logger) (*server.Server, error) {
+// lockTimeout is longer than what Kubernetes leaves an old pod to stop.
+const lockTimeout = 45 * time.Second
+
+func newServer(ctx context.Context, cfg config.Config, log *slog.Logger, background *sync.WaitGroup) (*server.Server, error) {
 	if cfg.Demo {
 		// Nothing runs the poster: the demo sends nothing.
 		store := message.Demo(time.Now())
 		return server.New(cfg, log, store, discord.New(store, log), nil)
+	}
+	wait, cancel := context.WithTimeout(ctx, lockTimeout)
+	defer cancel()
+	if err := message.Lock(wait, cfg.DataFile); err != nil {
+		return nil, err
 	}
 	store, err := message.Open(cfg.DataFile)
 	if err != nil {
@@ -72,7 +81,7 @@ func newServer(ctx context.Context, cfg config.Config, log *slog.Logger) (*serve
 		}
 	}
 	chat := discord.New(store, log)
-	go chat.Run(ctx)
+	background.Go(func() { chat.Run(ctx) })
 	return server.New(cfg, log, store, chat, a)
 }
 
@@ -83,7 +92,8 @@ func serve(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	srv, err := newServer(ctx, cfg, log)
+	var background sync.WaitGroup
+	srv, err := newServer(ctx, cfg, log, &background)
 	if err != nil {
 		return err
 	}
@@ -107,5 +117,13 @@ func serve(log *slog.Logger) error {
 	log.Info("shutting down")
 	shutdown, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
-	return h.Shutdown(shutdown)
+	err = h.Shutdown(shutdown)
+	// A post on its way out has to be saved, or it goes out twice.
+	done := make(chan struct{})
+	go func() { background.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-shutdown.Done():
+	}
+	return err
 }
