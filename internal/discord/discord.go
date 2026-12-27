@@ -185,8 +185,15 @@ func (p *Poster) sync(ctx context.Context, now time.Time) error {
 	if d.Webhook == "" {
 		return nil
 	}
+	// What was started is finished even if the app stops: a post that is out
+	// already has to be remembered. The client has its own time limit.
+	stopped := ctx.Err
+	ctx = context.WithoutCancel(ctx)
 	var errs []error
 	for _, post := range d.Gone {
+		if stopped() != nil {
+			return errors.Join(errs...)
+		}
 		err := p.call(ctx, http.MethodDelete, d.Webhook+"/messages/"+post, nil, nil)
 		if err == nil || errors.Is(err, errGone) {
 			err = p.store.Update(func(d *message.Data) error { d.Forget(post); return nil })
@@ -194,6 +201,9 @@ func (p *Poster) sync(ctx context.Context, now time.Time) error {
 		errs = append(errs, err)
 	}
 	for _, m := range d.Messages {
+		if stopped() != nil {
+			return errors.Join(errs...)
+		}
 		if !m.Discord || (m.Post == "" && m.State(now) != "showing") {
 			continue
 		}
@@ -202,7 +212,8 @@ func (p *Poster) sync(ctx context.Context, now time.Time) error {
 		post := m.Post
 		switch {
 		case post == "" && p.unstored[m.ID] != "":
-			post = p.unstored[m.ID]
+			// The text may have changed since: without a hash it is edited next.
+			post, sum = p.unstored[m.ID], ""
 		case post == "":
 			var made struct {
 				ID string `json:"id"`

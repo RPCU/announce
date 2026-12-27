@@ -1,6 +1,7 @@
 package message
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 	"time"
@@ -113,5 +114,17 @@ func TestPresets(t *testing.T) {
 	})
 	if p := s.Read().Presets; err != nil || len(p) != 1 || p[0].Title != "b" {
 		t.Errorf("%v %+v", err, p)
+	}
+}
+
+func TestLock(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.json")
+	if err := Lock(t.Context(), path); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	if err := Lock(ctx, path); err == nil {
+		t.Error("two processes can use the file")
 	}
 }

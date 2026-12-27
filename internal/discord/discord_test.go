@@ -101,3 +101,26 @@ func TestDeletedWhilePosting(t *testing.T) {
 		t.Error("the post stays on Discord")
 	}
 }
+
+func TestStoppingKeepsThePost(t *testing.T) {
+	ctx, stop := context.WithCancel(t.Context())
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		n++
+		stop() // while the post is on its way
+		time.Sleep(50 * time.Millisecond)
+		io.WriteString(w, `{"id":"77"}`)
+	}))
+	defer srv.Close()
+	d := message.Data{Webhook: srv.URL + "/hook"}
+	for range 2 {
+		if err := d.Save(message.Message{Text: message.Text{Kind: "info", Title: "a"}, Discord: true}, "", now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := message.Memory(d)
+	New(store, slog.New(slog.DiscardHandler)).sync(ctx, now)
+	if m := store.Read().Messages; n != 1 || m[0].Post != "77" || m[1].Post != "" {
+		t.Errorf("%d posts, %+v", n, m)
+	}
+}
