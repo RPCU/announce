@@ -132,7 +132,7 @@ func (s *Server) private(next http.HandlerFunc) http.HandlerFunc {
 		case ok && u.Admin:
 			next(w, r.WithContext(context.WithValue(r.Context(), userKey{}, u)))
 		case ok && r.URL.Path == "/":
-			s.auth.Logout(w)
+			s.auth.Logout(w, r)
 			s.showNotice(
 				w,
 				http.StatusForbidden,
@@ -188,7 +188,7 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	if s.auth != nil {
-		s.auth.Logout(w)
+		s.auth.Logout(w, r)
 	}
 	http.Redirect(w, r, "/auth/signed-out", http.StatusSeeOther)
 }
