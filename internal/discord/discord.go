@@ -83,6 +83,20 @@ const gray = 0x5C6780
 
 var escaper = strings.NewReplacer(`\`, `\\`, "*", `\*`, "_", `\_`, "~", `\~`, "`", "\\`", "|", `\|`, "<", `\<`, "[", `\[`, "#", `\#`, "> ", `\> `, "- ", `\- `)
 
+// A backslash in a link would become part of its address.
+var link = regexp.MustCompile(`https?://[\w.~:/?#@!$&'()*+,;=%-]+`)
+
+// escape is for texts, which may have links.
+func escape(s string) string {
+	var out strings.Builder
+	last := 0
+	for _, at := range link.FindAllStringIndex(s, -1) {
+		out.WriteString(escaper.Replace(s[last:at[0]]) + s[at[0]:at[1]])
+		last = at[1]
+	}
+	return out.String() + escaper.Replace(s[last:])
+}
+
 // stamp is a moment Discord shows in each reader's own time zone.
 func stamp(t time.Time) string { return fmt.Sprintf("<t:%d:f>\n<t:%d:R>", t.Unix(), t.Unix()) }
 
@@ -90,7 +104,7 @@ func build(m message.Message, now time.Time) payload {
 	k := kinds[m.Kind]
 	e := embed{
 		Author: author{"RPCU · " + k.name, icon}, Title: k.emoji + " " + escaper.Replace(m.Title), URL: m.Link,
-		Description: escaper.Replace(m.Body), Color: k.color,
+		Description: escape(m.Body), Color: k.color,
 	}
 	if !m.Start.IsZero() {
 		e.Fields = append(e.Fields, field{"From", stamp(m.Start), true})
